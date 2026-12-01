@@ -14,7 +14,7 @@
  *   · Categoría de masa → receta para `arrobasBase` arrobas (1, ½ u otra).
  *       costoRecetaBase    = Σ cantidad × precioBase
  *       costoMasaPorArroba = costoRecetaBase / arrobasBase
- *       bolitasPorArroba   = pepasPorArroba × bolitasPorPepa   (4 × 36 = 144)
+ *       bolitasPorArroba   = pepasPorArroba × bolitasPorPepa   (12 × 36 = 432)
  *       costoPorBolita     = costoMasaPorArroba / bolitasPorArroba
  *   · Tipo de pan (categoría + producto) → bolitasPorPan, panesPorLata opcional,
  *     adicionales/empaques por pan, por grupo de N panes, por arroba o por lote.
@@ -1583,7 +1583,7 @@ function coTabRecetas() {
     <div class="card mb-md" style="background:var(--surface-container-low)"><div class="card-b" style="font-size:12.5px;line-height:1.6">
       <b>Categoría de masa → receta por arroba o media arroba → tipos de pan → bolitas por pan.</b>
       La receta se escribe una vez por masa y todos sus panes la comparten. Con los parámetros iniciales,
-      1 arroba = 25 lb (referencia operativa, ~12 kg de lote) = 4 pepas grandes; <b>Pique: 36 bolitas por pepa</b> → 144 bolitas.
+      1 arroba = 25 lb (referencia operativa) = 12 pepas de 2.000 g (~24 kg de lote); <b>Pique: 36 bolitas por pepa</b> → 432 bolitas.
       Un cambio de precio de insumos actualiza estas estimaciones; las producciones registradas conservan su costo.
     </div></div>
     <div class="flex gap mb-md" style="flex-wrap:wrap;align-items:center">

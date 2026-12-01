@@ -8,17 +8,18 @@
 | `pocketbaseService.js` | CRUD de categorías de masa, `guardarReceta`/`guardarProduccion` con doble modelo, guardado idempotente con reversión, insumos con contenido por paquete, migración `migrarCostosV2()`, carga/caché/resync/realtime de la nueva colección. |
 | `costos.js` | Motor de cálculo por arroba, pestañas Masas y recetas y Producción nuevas, `coDia()` unificado, punto de equilibrio con mezcla, vendajes corregidos. |
 | `index.html` | `loadDB()` restaura `DB.costos` (y `DB.calendario`) con valores por defecto; `DB.costos.categorias`. |
-| `pb_migrations/1761580800_crear_categorias_masa.js` | Crea la colección en PocketBase. |
+| `categorias_masa.collection.json` | Colección de PocketBase lista para importar. |
 
 No se crean colecciones para producción ni insumos: los registros nuevos usan las mismas (`produccion`, `insumos`, `recetas`) y se distinguen por `modelo`.
 
 ## 2. Crear la colección en PocketBase (una sola vez)
 
-**Opción A — migración (recomendada, PocketBase 0.23 o superior):**
+**Opción A — importar el JSON (recomendada, PocketBase 0.23 o superior):**
 
-1. Copia `pb_migrations/1761580800_crear_categorias_masa.js` a la carpeta `pb_migrations/` junto al ejecutable de PocketBase en el servidor.
-2. Reinicia PocketBase. Al arrancar aplica la migración. Es segura de repetir: si la colección existe, no hace nada.
-3. Copia las reglas de `produccion`. Si esa colección no existe, usa `@request.auth.id != ''`.
+1. Entra a `https://viannyspanaderia.duckdns.org/_/` → **Settings** → **Import collections**.
+2. Pulsa **Load from JSON file** y elige `categorias_masa.collection.json`. (Si quieres, desactiva "Merge" no es necesario: solo agrega esta colección.)
+3. Revisa que la vista previa diga que se **crea** `categorias_masa` y no que borra otras. Pulsa **Review** y luego **Confirm**.
+4. Abre `categorias_masa` → **API Rules** y compara con `produccion`: el JSON usa `@request.auth.id != ''` en las 5 reglas.
 
 **Opción B — panel de administración (`https://viannyspanaderia.duckdns.org/_/`):**
 
@@ -58,7 +59,7 @@ categorias_masa.data = {
   id, modelo:'arroba_v2', nombre, activo, observaciones, creado, actualizado,
   arrobasBase,                                  // 1 | 0.5 | otra
   ingredientes: [{insumoId, cantidad}],         // unidad base, PARA arrobasBase
-  parametros: {librasPorArroba:25, kgRefPorArroba:12, pepasPorArroba:4, bolitasPorPepa:36},
+  parametros: {librasPorArroba:25, kgRefPorArroba:24, pepasPorArroba:12, bolitasPorPepa:36},
   adicionales: [{insumoId, cantidad, base:'arroba'|'lote'}],          // una vez por lote
   productos: [{lineaId, productoId, bolitasPorPan, panesPorLata|null,
                adicionales:[{insumoId, cantidad, base:'pan'|'grupo'|'arroba'|'lote', grupo}]}],

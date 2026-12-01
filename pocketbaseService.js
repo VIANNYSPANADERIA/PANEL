@@ -221,13 +221,13 @@ const UNIDADES_CONTENEDOR = Object.freeze(['paquete', 'caja', 'bulto']);
 /**
  * Parámetros operativos de masa por defecto. FUENTE ÚNICA: cada categoría de
  * masa guarda su propia copia editable y cada producción congela la que usó.
- * 25 lb y 12 kg son referencias operativas del negocio, no una equivalencia
- * física exacta entre sí.
+ * 25 lb y 24 kg de lote (12 pepas de 2.000 g) son referencias operativas del
+ * negocio, no una equivalencia física exacta entre sí.
  */
 const PARAMETROS_MASA_DEFAULT = Object.freeze({
   librasPorArroba: 25,
-  kgRefPorArroba: 12,
-  pepasPorArroba: 4,
+  kgRefPorArroba: 24,
+  pepasPorArroba: 12,
   bolitasPorPepa: 36
 });
 
