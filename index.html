@@ -851,7 +851,19 @@ function _desgloseDeudaPedidoHTML(total, hoy){
     ${vieja>0?`<span style="white-space:nowrap;color:#6b6b6b"><span style="color:#9a9a9a;font-size:15px;vertical-align:-1px">●</span> De antes: ${money(vieja)}</span>`:''}
   </div>`;
 }
+/* Lo contrario de la exclusividad: clientes a los que NO se les muestra el
+   producto. Columna `clienteOculto`, IDs separados por coma. Vacío = nadie. */
+function ocuIds(p){
+  const v = p && p.clienteOculto;
+  if(!v) return [];
+  if(Array.isArray(v)) return v.filter(Boolean);
+  return String(v).split(',').map(x=>x.trim()).filter(Boolean);
+}
+function ocuNombres(p){
+  return ocuIds(p).map(id=>DB.clientes.find(c=>c.id===id)?.nombre).filter(Boolean).join(', ');
+}
 function excVisible(p, clienteId){
+  if(ocuIds(p).includes(clienteId)) return false;
   const ids = excIds(p);
   return ids.length===0 || ids.includes(clienteId);
 }
@@ -1865,7 +1877,7 @@ function renderProductos(){
             <td class="bold">${p.nombre}</td>
             <td class="num bold">${money(p.precio)}</td>
             <td>${p.vendajeActivo?`<span class="badge badge-warn">Sí ${p.vendajePct}%</span>`:'-'}</td>
-            <td>${excNombres(p) || '-'}</td>
+            <td>${excNombres(p) || '-'}${ocuIds(p).length?`<div class="muted" style="font-size:11px">Oculto a: ${ocuNombres(p)}</div>`:''}</td>
             <td><label class="switch"><input type="checkbox" ${p.activo?'checked':''} onchange="toggleProdActivo('${p.id}',this.checked)"/></label></td>
             <td>
               <button class="btn btn-ghost btn-sm" onclick="prodModal('${p.id}')"><span class="ms">edit</span></button>
@@ -1888,7 +1900,7 @@ function moverOrden(id,dir){
   saveDB(); renderProductos();
 }
 function prodModal(id){
-  const p = id ? DB.productos.find(x=>x.id===id) : {nombre:'',precio:0,imagen:'',activo:true,orden:DB.productos.length+1,vendajeActivo:false,vendajePct:20,vendajeCada:5,clienteExclusivo:null};
+  const p = id ? DB.productos.find(x=>x.id===id) : {nombre:'',precio:0,imagen:'',activo:true,orden:DB.productos.length+1,vendajeActivo:false,vendajePct:20,vendajeCada:5,clienteExclusivo:null,clienteOculto:null};
   modal('Producto', `
     <div class="field"><label>Nombre *</label><input id="p-nombre" value="${p.nombre}"/></div>
     <div class="gf3">
@@ -1906,6 +1918,10 @@ function prodModal(id){
         <select id="p-exc" multiple size="5" style="height:auto">${DB.clientes.map(c=>`<option value="${c.id}" ${excIds(p).includes(c.id)?'selected':''}>${c.nombre}</option>`).join('')}</select>
         <button type="button" class="btn btn-ghost btn-sm mt-sm" onclick="document.querySelectorAll('#p-exc option').forEach(o=>o.selected=false)">Quitar exclusividad (visible para todos)</button>
       </div>
+    </div>
+    <div class="field"><label>Ocultar a cliente(s) <span class="muted" style="font-weight:400">· Ctrl/Cmd + clic para varios. A estos clientes no les sale en pedidos</span></label>
+      <select id="p-ocu" multiple size="5" style="height:auto">${DB.clientes.map(c=>`<option value="${c.id}" ${ocuIds(p).includes(c.id)?'selected':''}>${c.nombre}</option>`).join('')}</select>
+      <button type="button" class="btn btn-ghost btn-sm mt-sm" onclick="document.querySelectorAll('#p-ocu option').forEach(o=>o.selected=false)">No ocultar a nadie</button>
     </div>
     <div class="field"><label>Activo en pedidos</label><select id="p-activo"><option value="true" ${p.activo?'selected':''}>Sí</option><option value="false" ${!p.activo?'selected':''}>No</option></select></div>
   `, `<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="guardarProd('${id||''}')">Guardar</button>`);
@@ -1947,6 +1963,7 @@ async function guardarProd(id){
     vendajePct: Number($('#p-vpct').value)||0,
     vendajeCada: Number($('#p-vcada').value)||0,
     clienteExclusivo: Array.from($('#p-exc').selectedOptions).map(o=>o.value).filter(Boolean).join(',') || null,
+    clienteOculto: Array.from($('#p-ocu').selectedOptions).map(o=>o.value).filter(Boolean).join(',') || null,
     activo: $('#p-activo').value==='true'
   };
   if(!data.nombre){ toast('Nombre obligatorio','error'); return; }
