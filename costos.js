@@ -600,18 +600,52 @@ function coMetricasProducto(productoId) {
 
 /* ---------- Costos indirectos ---------- */
 
-/** Costo indirecto TOTAL prorrateado a un día. Solo cuenta los activos. */
+/**
+ * Días que se trabaja al mes (por defecto 26: se descansan los domingos). Los
+ * costos fijos se pagan completos aunque se cierre, así que los cubren solo los
+ * días que se vende. Se guarda en la configuración global del negocio.
+ */
+const CO_DIAS_MES_DEF = 26;
+function coDiasMes() {
+  const d = Math.round(coNum(DB.facturaConfig?.diasOperativosMes));
+  return d >= 1 && d <= 31 ? d : CO_DIAS_MES_DEF;
+}
+async function coSetDiasMes(v) {
+  const d = Math.round(coNum(v));
+  if (!(d >= 1 && d <= 31)) { toast('Los días trabajados al mes van de 1 a 31', 'error'); renderCostos(); return; }
+  try { await appwriteService.guardarFacturaConfig({ diasOperativosMes: d }); } catch (e) { return; }
+  saveDB(); renderCostos();
+  toast(`Costos indirectos repartidos en ${d} días`, 'success');
+}
+
+/** Valor de un costo indirecto llevado a un MES (sin importar su periodicidad). */
+function coIndMes(valor, periodicidad) {
+  const v = coNum(valor);
+  switch (periodicidad) {
+    case 'diario': return v * coDiasMes();   // se paga cada día trabajado
+    case 'semanal': return v * 52 / 12;     // 4,33 semanas por mes
+    case 'quincenal': return v * 2;
+    case 'anual': return v / 12;
+    default: return v;                      // mensual
+  }
+}
+/** Lo que le toca cubrir a cada día TRABAJADO. */
+function coIndDia(valor, periodicidad) {
+  return coIndMes(valor, periodicidad) / coDiasMes();
+}
+
+/** Costo indirecto TOTAL que debe cubrir un día trabajado. Solo cuenta los activos. */
 function coIndirectoDiario() {
   return (DB.costos.indirectos || [])
     .filter(c => c.activo !== false)
-    .reduce((a, c) => a + coNum(c.valor) / (CO_DIAS[c.periodicidad] || 30), 0);
+    .reduce((a, c) => a + coIndDia(c.valor, c.periodicidad), 0);
 }
 
 /** Costo indirecto diario desglosado por categoría. */
 function coIndirectoPorCategoria() {
   const out = {};
   (DB.costos.indirectos || []).filter(c => c.activo !== false).forEach(c => {
-    const dia = coNum(c.valor) / (CO_DIAS[c.periodicidad] || 30);
+    const dia = coIndDia(c.valor, c.periodicidad);
     out[c.categoria || 'Otros'] = (out[c.categoria || 'Otros'] || 0) + dia;
   });
   return out;
@@ -791,7 +825,10 @@ function coDia(fecha) {
   const costeoIncompleto = lotesIncompletos > 0;
   const panes = panesConfirmados + panesEstimados + panesLata;
   const costoMP = costoLata + costoMasa + costoAdicionales;   // costo de producción del día
-  const costoIndirecto = coIndirectoDiario();
+  // Día cerrado (sin pedidos ni producción): los fijos ya los cubren los días trabajados.
+  // Hoy y días futuros no cuentan como cerrados: puede que aún no se haya registrado nada.
+  const diaCerrado = fecha < todayKey() && pedidos.length === 0 && prod.length === 0;
+  const costoIndirecto = diaCerrado ? 0 : coIndirectoDiario();
   const costoTotal = costeoIncompleto ? null : costoMP + costoIndirecto;
 
   /* --- Resultado operativo del día (lógica existente) --- */
@@ -2751,21 +2788,29 @@ async function coDelProdOk(id) {
 function coTabIndirectos() {
   const lista = (DB.costos.indirectos || []).slice().sort((a, b) => (a.categoria || '').localeCompare(b.categoria || ''));
   const totalDia = coIndirectoDiario();
+  const dias = coDiasMes();
+  const totalMes = totalDia * dias;
 
   return `
-    <div class="flex gap mb-md" style="flex-wrap:wrap;align-items:center">
+    <div class="flex gap mb-md" style="flex-wrap:wrap;align-items:center;justify-content:space-between">
       <button class="btn btn-primary" onclick="coIndModal()"><span class="ms">add</span>Nuevo costo indirecto</button>
+      <div class="flex gap" style="align-items:center">
+        <label for="co-dias-mes" class="bold" style="font-size:13px">Días que trabajas al mes</label>
+        <input id="co-dias-mes" type="number" min="1" max="31" step="1" value="${dias}" onchange="coSetDiasMes(this.value)" style="width:70px"/>
+      </div>
     </div>
     <div class="grid grid-4 mb-md">
-      ${coKpi('Costo indirecto / día', money(totalDia), 'account_balance', 'kpi-ico-e')}
-      ${coKpi('Costo indirecto / mes', money(totalDia * 30), 'calendar_month', 'kpi-ico-e')}
-      ${coKpi('Costo indirecto / año', money(totalDia * 365), 'history', 'kpi-ico-e')}
+      ${coKpi('Costo indirecto / día trabajado', money(totalDia), 'account_balance', 'kpi-ico-e')}
+      ${coKpi('Costo indirecto / mes', money(totalMes), 'calendar_month', 'kpi-ico-e')}
+      ${coKpi('Costo indirecto / año', money(totalMes * 12), 'history', 'kpi-ico-e')}
       ${coKpi('Conceptos activos', num(lista.filter(c => c.activo !== false).length), 'list_alt', 'kpi-ico-p')}
     </div>
     <div class="card mb-md" style="background:var(--surface-container-low)"><div class="card-b" style="font-size:12.5px;line-height:1.6">
-      Cada costo se <b>prorratea automáticamente a costo por día</b> según su periodicidad:
-      diario ÷1 · semanal ÷7 · quincenal ÷15 · mensual ÷30 · anual ÷365.
-      Ejemplo: un arriendo mensual de $900.000 aporta <b>$30.000 por día</b>. Un SOAT anual de $500.000 aporta <b>$1.370 por día</b>.
+      Los costos fijos se pagan completos aunque cierres, así que los tienen que cubrir <b>solo los días que trabajas</b>.
+      Cada costo se lleva a mes (semanal × 4,33 · quincenal × 2 · anual ÷ 12) y se divide entre los <b>${dias} días trabajados</b>.
+      Ejemplo: un arriendo de $900.000 al mes aporta <b>${money(900000 / dias)} por día trabajado</b>.
+      Si un mes trabajas menos días (festivos), baja el número arriba; si trabajas festivos, súbelo.
+      Los días sin ventas ni producción (cerrado) no cargan costo indirecto en el análisis del día.
       Los empaques y bolsas por pan <b>no</b> van aquí: se configuran como adicionales variables en cada tipo de pan.
     </div></div>
     ${lista.length === 0 ? '<div class="empty">Sin costos indirectos. El punto de equilibrio será $0 por ausencia de costos fijos.</div>' : `
@@ -2773,7 +2818,7 @@ function coTabIndirectos() {
       <th>Concepto</th><th>Categoría</th><th>Periodicidad</th><th>Valor</th><th>Costo / día</th><th>Estado</th><th></th>
     </tr></thead><tbody>
       ${lista.map(c => {
-        const dia = coNum(c.valor) / (CO_DIAS[c.periodicidad] || 30);
+        const dia = coIndDia(c.valor, c.periodicidad);
         const act = c.activo !== false;
         return `<tr style="${act ? '' : 'opacity:.5'}">
           <td class="bold">${coEsc(c.nombre)}</td>
@@ -2790,7 +2835,7 @@ function coTabIndirectos() {
         </tr>`;
       }).join('')}
       <tr style="background:var(--surface-container-low)" class="bold">
-        <td colspan="4">TOTAL PRORRATEADO POR DÍA</td>
+        <td colspan="4">TOTAL POR DÍA TRABAJADO (${dias} días al mes)</td>
         <td class="num">${money(totalDia)}</td><td colspan="2"></td>
       </tr>
     </tbody></table></div>`}`;
@@ -2829,13 +2874,12 @@ function coIndPreview() {
   if (!el) return;
   const v = coNum($('#cx-val').value);
   const per = $('#cx-per').value;
-  const dia = v / (CO_DIAS[per] || 30);
+  const mes = coIndMes(v, per);
   el.innerHTML = v <= 0 ? 'Ingresa un valor para ver el prorrateo.' :
-    `Prorrateo automático:<br>
-     Por día: <b>${money(dia)}</b><br>
-     Por semana: <b>${money(dia * 7)}</b><br>
-     Por mes: <b>${money(dia * 30)}</b><br>
-     Por año: <b>${money(dia * 365)}</b>`;
+    `Prorrateo automático (${coDiasMes()} días trabajados al mes):<br>
+     Por día trabajado: <b>${money(mes / coDiasMes())}</b><br>
+     Por mes: <b>${money(mes)}</b><br>
+     Por año: <b>${money(mes * 12)}</b>`;
 }
 
 async function coGuardarInd(id) {
@@ -3357,42 +3401,46 @@ async function coExportarCosteoExcel() {
     'Masa que se pierde (pegada en la mesa, recortes, panes dañados o quemados). Lo normal es 2% a 5%. Pon 0% si no quieres contarla.');
   const rMeta = par('meta', 'Margen de ganancia objetivo', C(0.3, P1, ST.inp),
     'Lo que quieres ganar sobre el precio, después de todos los costos. Se usa para el precio sugerido.');
-  const rDias = par('dias', 'Días de trabajo al mes', C(30, '0', ST.inp), 'Para pasar el punto de equilibrio a ventas por día.');
+  const rDias = par('dias', 'Días de trabajo al mes', C(coDiasMes(), '0', ST.inp), 'Los costos fijos se reparten solo entre los días que se trabaja. También pasa el punto de equilibrio a ventas por día.');
 
   /* ============ COSTOS FIJOS ============ */
   const SC = hoja();
   SC.cols = [34, 20, 13, 15, 11, 16, 15, 11];
-  titulo(SC, 'COSTOS FIJOS · INDIRECTOS Y NÓMINA', 8, 'Todo se lleva a mes de 30 días: valor ÷ días del período × 30.');
+  titulo(SC, 'COSTOS FIJOS · INDIRECTOS Y NÓMINA', 8, 'Todo se lleva a mes (valor × veces por mes) y se reparte entre los días de trabajo al mes (hoja Parámetros).');
   SC.add([T('COSTOS INDIRECTOS (arriendo, servicios, gas, transporte…)', ST.sec)]);
-  SC.add(['Concepto', 'Categoría', 'Periodicidad', 'Valor', 'Días del período', 'Costo por mes', 'Costo por día', 'Activo'].map(h => T(h, ST.head)));
+  SC.add(['Concepto', 'Categoría', 'Periodicidad', 'Valor', 'Veces por mes', 'Costo por mes', 'Costo por día trabajado', 'Activo'].map(h => T(h, ST.head)));
   const indIni = SC.rows.length + 1;
   let indMes = 0;
   indirectos.slice().sort((a, b) => String(a.categoria).localeCompare(String(b.categoria))).forEach(c => {
     const r = SC.rows.length + 1;
-    const d = CO_DIAS[c.periodicidad] || 30;
+    const vMes = coIndMes(c.valor, c.periodicidad);
+    const veces = coNum(c.valor) > 0 ? vMes / coNum(c.valor) : coIndMes(1, c.periodicidad);
     const act = c.activo !== false;
-    if (act) indMes += coNum(c.valor) / d * 30;
+    if (act) indMes += vMes;
     SC.add([C(c.nombre, null, { font: { bold: true } }), C(c.categoria || 'Otros'), C(c.periodicidad || 'mensual'),
-      C(coNum(c.valor), M0, ST.inp), C(d, '0'),
-      F(`IF(H${r}="Sí",D${r}/E${r}*30,0)`, act ? coNum(c.valor) / d * 30 : 0, M0),
-      F(`IF(H${r}="Sí",D${r}/E${r},0)`, act ? coNum(c.valor) / d : 0, M0),
+      C(coNum(c.valor), M0, ST.inp),
+      c.periodicidad === 'diario' ? F(P.dias, veces, N2) : C(Math.round(veces * 10000) / 10000, N2),
+      F(`IF(H${r}="Sí",D${r}*E${r},0)`, act ? vMes : 0, M0),
+      F(`IF(H${r}="Sí",D${r}*E${r}/${P.dias},0)`, act ? vMes / coDiasMes() : 0, M0),
       C(act ? 'Sí' : 'No', null, ST.inp)]);
   });
   if (!indirectos.length) SC.add([C('(no hay costos indirectos registrados en el panel)', null, ST.nota)]);
   const indFin = Math.max(indIni, SC.rows.length);
   const rIndTot = SC.rows.length + 1;
   SC.add([C('TOTAL INDIRECTOS', null, ST.tot), C('', null, ST.tot), C('', null, ST.tot), C('', null, ST.tot), C('', null, ST.tot),
-    F(`SUM(F${indIni}:F${indFin})`, indMes, M0, ST.tot), F(`SUM(G${indIni}:G${indFin})`, indMes / 30, M0, ST.tot), C('', null, ST.tot)]);
+    F(`SUM(F${indIni}:F${indFin})`, indMes, M0, ST.tot), F(`SUM(G${indIni}:G${indFin})`, indMes / coDiasMes(), M0, ST.tot), C('', null, ST.tot)]);
   SC.add([]);
   SC.add([T('NÓMINA (mano de obra)', ST.sec)]);
-  SC.add(['Empleado', 'Periodo de pago', 'Salario base', 'Días del período', 'Costo por mes', '', '', ''].map((h, i) => i < 5 ? T(h, ST.head) : null));
+  SC.add(['Empleado', 'Periodo de pago', 'Salario base', 'Veces por mes', 'Costo por mes', '', '', ''].map((h, i) => i < 5 ? T(h, ST.head) : null));
   const nomIni = SC.rows.length + 1;
   let nomMes = 0;
   empleados.forEach(e => {
     const r = SC.rows.length + 1;
-    const d = CO_DIAS[e.periodo] || 30;
-    nomMes += coNum(e.salarioBase) / d * 30;
-    SC.add([C(e.nombre, null, { font: { bold: true } }), C(e.periodo || 'mensual'), C(coNum(e.salarioBase), M0, ST.inp), C(d, '0'), F(`C${r}/D${r}*30`, coNum(e.salarioBase) / d * 30, M0)]);
+    const veces = coIndMes(1, e.periodo);
+    nomMes += coNum(e.salarioBase) * veces;
+    SC.add([C(e.nombre, null, { font: { bold: true } }), C(e.periodo || 'mensual'), C(coNum(e.salarioBase), M0, ST.inp),
+      e.periodo === 'diario' ? F(P.dias, veces, N2) : C(Math.round(veces * 10000) / 10000, N2),
+      F(`C${r}*D${r}`, coNum(e.salarioBase) * veces, M0)]);
   });
   if (!empleados.length) SC.add([C('(no hay empleados registrados en Nómina)', null, ST.nota)]);
   const nomFin = Math.max(nomIni, SC.rows.length);
