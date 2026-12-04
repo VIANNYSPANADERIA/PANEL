@@ -1443,6 +1443,9 @@ const appwriteService = {
         // cuántas partes se corta. Solo informativo: bolitasPorPan ya viene calculado.
         gramosMasa: _num(l.gramosMasa) > 0 ? _num(l.gramosMasa) : null,
         piezas: _num(l.gramosMasa) > 0 ? Math.max(1, Math.round(_num(l.piezas, 1))) : null,
+        // ¿Sale en "Registrar producción"? false = presentación de venta (ej: pachas),
+        // que se costea pero no se manda a hacer aparte. Por defecto sí sale.
+        enProduccion: l.enProduccion !== false,
         adicionales: (l.adicionales || []).map((a) => normAd(a, ['pan', 'grupo', 'arroba', 'lote']))
           .filter((a) => a.insumoId && a.cantidad > 0)
       };

@@ -256,6 +256,15 @@ function coConvertir(cantidad, unidad, params) {
  * congela en cada producción: cambios posteriores de receta, precio o
  * rendimiento no la alteran.
  */
+/**
+ * ¿El pan sale en "Registrar producción"? Las presentaciones de venta (pachas
+ * x2, etc.) son el mismo pan empacado distinto: se costean pero no se mandan a
+ * hacer aparte. Lo decide el usuario con la casilla "Se produce"; por defecto sí.
+ */
+function coLineaSeProduce(l) {
+  return l?.enProduccion !== false;
+}
+
 function coSnapshotCategoria(cat) {
   const ad = (a) => ({
     ...coFotoInsumo(a.insumoId),
@@ -281,6 +290,7 @@ function coSnapshotCategoria(cat) {
         precioVenta: prod ? coNum(prod.precio) : null,
         bolitasPorPan: coNum(l.bolitasPorPan),
         panesPorLata: coNum(l.panesPorLata) > 0 ? coNum(l.panesPorLata) : null,
+        enProduccion: coLineaSeProduce(l),
         adicionales: (l.adicionales || []).map(ad)
       };
     }),
@@ -1907,7 +1917,7 @@ function coCatRender() {
     </div></div>
     ${b.productos.length === 0 ? '<div class="empty">Sin tipos de pan asociados.</div>' : `
     <div class="tw"><table class="d"><thead><tr>
-      <th>Producto</th><th>Masa por pan</th><th>Panes / lata</th><th>Variable / pan</th><th>Adicionales</th><th></th>
+      <th>Producto</th><th>Masa por pan</th><th>Panes / lata</th><th title="Desmárcalo en presentaciones de venta (ej: pachas x2) que no se mandan a hacer aparte">Se produce</th><th>Variable / pan</th><th>Adicionales</th><th></th>
     </tr></thead><tbody>
       ${b.productos.map((l, i) => {
         const sl = snap.lineas[i];
@@ -1925,11 +1935,12 @@ function coCatRender() {
           <td class="bold">${coEsc(sl.nombre)}${porPeso ? ' <span class="badge" style="font-size:10px">por peso</span>' : ''}</td>
           <td>${celdaMasa}</td>
           <td><input type="number" min="1" step="1" value="${l.panesPorLata ?? ''}" placeholder="—" onchange="coCatSetLinea(${i},'panesPorLata',this.value)" style="width:70px"/></td>
+          <td class="center"><input type="checkbox" ${sl.enProduccion ? 'checked' : ''} onchange="coCatSetProduce(${i},this.checked)" title="Si está desmarcado no sale en Registrar producción (presentación de venta, ej: pachas)"/></td>
           <td class="num bold">${coM(u.variablePorPan)}</td>
           <td><button class="btn btn-ghost btn-sm" onclick="coCatToggleLinea(${i})"><span class="ms">shopping_bag</span>${(l.adicionales || []).length}</button></td>
           <td><button class="btn btn-danger btn-sm" onclick="coCatDelLinea(${i})"><span class="ms">delete</span></button></td>
         </tr>
-        ${_coCatAbierta === i ? `<tr><td colspan="6"style="background:var(--surface-container-low)">
+        ${_coCatAbierta === i ? `<tr><td colspan="7" style="background:var(--surface-container-low)">
           <div class="bold mb-sm" style="font-size:12.5px">Adicionales y empaques de ${coEsc(sl.nombre)}</div>
           ${coAdForm('cm-la', Object.entries(CO_BASES_AD).map(([k, t]) => `<option value="${k}">${t}</option>`).join(''),
             `onchange="$('#cm-la-gbox').style.display=this.value==='grupo'?'':'none'"`)}
@@ -2148,6 +2159,10 @@ function coCatSetLinea(i, k, v) {
     if (bpp) _coCatBuf.productos[i][k] = bpp;
     else toast('Las bolitas por pan deben ser mayores a 0', 'error');
   }
+  coCatCampos();
+}
+function coCatSetProduce(i, v) {
+  _coCatBuf.productos[i].enProduccion = !!v;
   coCatCampos();
 }
 function coCatDelLinea(i) {
@@ -2449,7 +2464,8 @@ function coProdModal(id) {
     r = (DB.costos.produccion || []).find(x => x.id === id);
     if (!r || !coEsV2(r)) return;
   }
-  const cats = coCategorias().filter(c => c.activo !== false && (c.productos || []).length);
+  const cats = coCategorias().filter(c => c.activo !== false
+    && (c.productos || []).some(l => coLineaSeProduce(l)));
   if (!r && !cats.length) {
     toast('No hay categorías de masa activas con tipos de pan. Créalas en "Masas y recetas".', 'error');
     return;
@@ -2478,6 +2494,7 @@ function coProdModal(id) {
       <b>¿Cómo se llena?</b> Escribe cuánto mandas a hacer de cada pan y elige cómo lo mides:
       <b>libras</b>, <b>arrobas</b>, <b>panes</b> (cantidad de unidades) o <b>latas</b>.
       Deja en blanco los panes que no hagas. El sistema calcula solo la masa, las arrobas, los panes, las latas y el costo.
+      <br><span class="muted">¿Sobra o falta un pan en esta lista? En <b>Masas y recetas</b> marca o desmarca la casilla <b>"Se produce"</b> de ese pan.</span>
     </div></div>
     ${r ? `<div class="muted mb-sm" style="font-size:11.5px">Se usan la receta, los precios y la configuración congelados el ${new Date(r.snapshot.tomadoEn).toLocaleString('es-CO')}.
       La masa total se recalcula con lo que escribas aquí (registro actual: ${coN(r.cantidad)} ${r.unidad === 'lb' ? 'lb' : '@'}).${r.confirmado ? ' <b>Guardar quita la confirmación del conteo.</b>' : ''}</div>` : ''}
@@ -2501,6 +2518,9 @@ function coProdTablaGrupo(g, gi, inicial) {
     </tr></thead><tbody>
       ${snap.lineas.map((l, li) => {
         const v = inicial(g, l);
+        // Presentaciones de venta (pachas…) no se mandan a hacer aparte; salvo que
+        // el registro que se corrige ya tenga cantidad en ellas.
+        if (!coLineaSeProduce(l) && v.cantidad === '') return '';
         return `<tr>
           <td class="bold">${coEsc(l.nombre)}<div class="muted" style="font-size:11px;font-weight:400">${coN(l.bolitasPorPan, 4)} bolita(s) por pan${l.panesPorLata ? ` · ${num(l.panesPorLata)} panes por lata` : ''}</div></td>
           <td><input id="cp-q-${gi}-${li}" type="text" inputmode="decimal" value="${dec(v.cantidad)}" placeholder="0" oninput="coProdRecalc()" style="width:90px"/></td>
